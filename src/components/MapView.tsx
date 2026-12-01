@@ -6,6 +6,7 @@ import type {
   MunichNetwork,
   NetworkMode,
 } from '../types';
+import { getLineVisual } from '../data/mvg-colors';
 import {
   sliceMultiLegPolylines,
   smoothPolyline,
@@ -86,6 +87,10 @@ const MUNICH_CENTER: [number, number] = [11.5761, 48.1371];
 
 const OPENFREEMAP_LIGHT_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const OPENFREEMAP_DARK_STYLE = 'https://tiles.openfreemap.org/styles/fiord';
+// Raster fallback styles need a glyph endpoint so line-name labels can render.
+const LINE_LABEL_GLYPHS =
+  'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
+const LINE_LABEL_FONT = ['Noto Sans Bold'];
 
 function createCartoFallbackStyle(
   isDark: boolean,
@@ -100,6 +105,7 @@ function createCartoFallbackStyle(
       : 'light_nolabels';
   return {
     version: 8,
+    glyphs: LINE_LABEL_GLYPHS,
     sources: {
       'carto-basemap': {
         type: 'raster',
@@ -128,6 +134,7 @@ function createCartoFallbackStyle(
 function createSatelliteStyle(): maplibregl.StyleSpecification {
   return {
     version: 8,
+    glyphs: LINE_LABEL_GLYPHS,
     sources: {
       'esri-world-imagery': {
         type: 'raster',
@@ -577,6 +584,9 @@ export function MapView({
 
       // Remove old GeoJSON layers/sources if present
       const layerIds = [
+        'home-tram-labels',
+        'home-sbahn-labels',
+        'home-ubahn-labels',
         'home-tram-casing',
         'home-tram-lines',
         'home-sbahn-casing',
@@ -637,6 +647,7 @@ export function MapView({
                 properties: {
                   lineId: line.id,
                   color: line.color,
+                  textColor: getLineVisual(line.id, line.mode).textColor,
                   mode: line.mode,
                 },
                 geometry: {
@@ -689,6 +700,44 @@ export function MapView({
         }
         addHomeLineGroup('home-sbahn', sbahnFeatures, 2.8, 5, 0.92);
         addHomeLineGroup('home-ubahn', ubahnFeatures, 3.6, 6, 0.98);
+
+        // Line names (U2, S8, 17…) placed along each track as small colored tags.
+        // Added after all line layers so labels sit on top; later layers win
+        // collisions, so U-Bahn labels take priority over S-Bahn over Tram.
+        const addHomeLineLabels = (
+          id: string,
+          textSize: number,
+          minzoom: number,
+        ) => {
+          map.addLayer({
+            id: `${id}-labels`,
+            type: 'symbol',
+            source: id,
+            minzoom,
+            layout: {
+              'symbol-placement': 'line',
+              'symbol-spacing': 260,
+              'text-field': ['get', 'lineId'],
+              'text-font': LINE_LABEL_FONT,
+              'text-size': textSize,
+              'text-letter-spacing': 0.03,
+              'text-keep-upright': true,
+              'text-rotation-alignment': 'map',
+              'text-padding': 6,
+            },
+            paint: {
+              'text-color': ['get', 'textColor'],
+              'text-halo-color': ['get', 'color'],
+              'text-halo-width': 2.4,
+              'text-halo-blur': 0,
+            },
+          });
+        };
+        if (networkMode === 'ust') {
+          addHomeLineLabels('home-tram', 9.5, 12);
+        }
+        addHomeLineLabels('home-sbahn', 10.5, 9.5);
+        addHomeLineLabels('home-ubahn', 11, 9.5);
 
         const applyHomeCamera = (duration = 650) => {
           const isDesktop = window.innerWidth >= 768;
